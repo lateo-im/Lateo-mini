@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+}
+
+android {
+    namespace = 'org.pq1.probe'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'org.pq1.probe'
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.18.0'
+}
+
+// SPEC section 7 I4: the build must fail if the merged manifest declares INTERNET.
+tasks.configureEach { task ->
+    if (task.name.startsWith('process') && task.name.endsWith('MainManifest')) {
+        task.doLast {
+            def intermediates = layout.buildDirectory.dir('intermediates').get().asFile
+            if (intermediates.exists()) {
+                intermediates.eachFileRecurse { f ->
+                    if (f.isFile() && f.name == 'AndroidManifest.xml' &&
+                            f.getText('UTF-8').contains('android.permission.INTERNET')) {
+                        throw new GradleException("INTERNET permission found in merged manifest: ${f}")
+                    }
+                }
+            }
+        }
+    }
+}

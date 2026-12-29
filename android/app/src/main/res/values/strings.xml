@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">PQ test</string>
+    <string name="tile_label">PQ Receive</string>
+</resources>
