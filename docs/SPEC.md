@@ -39,7 +39,7 @@ If someone else may have opened the vault, every key and PSK in it is exposed: r
 | sntrup1277 | sntrup-kem =0.1.0-rc.1 (rc.0 is broken for 1277) |
 | McEliece, round 4 | classic-mceliece-rust =3.1.0, features mceliece8192128f, zeroize, alloc |
 | AEAD | chacha20poly1305 =0.11.0, feature zeroize |
-| hash, KDF | sha2 =0.11.0 and hmac =0.13.0 (feature zeroize), hkdf =0.13.0 |
+| hash, KDF | sha2 =0.11.0 and hmac =0.13.0 (feature zeroize on both), hkdf =0.13.0 |
 | vault KDF | argon2 =0.6.0, feature zeroize |
 | encoding | base64 =0.22.1 |
 | utilities | subtle =2.6.1, zeroize =1.9.2 |

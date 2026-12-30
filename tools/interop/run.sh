@@ -3,6 +3,7 @@
 S=$1; K=$2; N=$3
 if [ $K = s ]; then KG=sntrup1277-keypair; EN=sntrup1277-enc; DE=sntrup1277-dec
 else KG=mceliece8192128f-keypair; EN=mceliece8192128-enc; DE=mceliece8192128-dec; fi
+for t in "$S" $KG $EN $DE; do command -v "$t" >/dev/null || { echo "manca: $t"; exit 2; }; done
 a=0; b=0; c=0
 for i in $(seq $N); do
   d=$(mktemp -d)
@@ -14,3 +15,4 @@ for i in $(seq $N); do
   rm -rf $d
 done
 echo "kem=$K N=$N  fallimenti: [chiave Rust->cifra C]=$a  [cifra Rust->decifra C]=$b  [solo C->decifra Rust]=$c"
+[ $((a+b+c)) -eq 0 ]
