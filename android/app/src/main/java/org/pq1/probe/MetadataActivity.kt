@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import java.util.concurrent.Executors
 
 abstract class MetadataActivity : Activity() {
@@ -94,6 +95,8 @@ abstract class MetadataActivity : Activity() {
         addField("Source", source)
         addField("Length", "${digest.chars} characters (${digest.utf8Bytes} bytes)")
         addField("SHA-256", digest.sha256, monospace = true)
+        addField("PQ1 frame", if (digest.pq1Frame) "found" else "not found")
+        addField("Generated match", generatedMatch(digest.sha256))
         addField("MIME type", mime)
         addField("File name", "(none)")
     }
@@ -109,7 +112,24 @@ abstract class MetadataActivity : Activity() {
         addField("Source", source)
         addField("Length", "$size bytes")
         addField("SHA-256", sha256, monospace = true)
+        addField("PQ1 frame", "not found")
+        addField("Generated match", generatedMatch(sha256))
         addField("MIME type", mime)
         addField("File name", name)
+    }
+
+    private fun generatedMatch(sha256: String): String {
+        val generated = try {
+            ProbeStore.loadExisting(File(filesDir, "probe"))
+        } catch (_: Exception) {
+            null
+        } ?: return "none"
+        return when (sha256) {
+            generated.textShortDigest.sha256 -> "text 3273"
+            generated.textLongDigest.sha256 -> "text 4084"
+            generated.pq1Sha256 -> "test.pq1"
+            generated.pqkSha256 -> "test.pqk"
+            else -> "none"
+        }
     }
 }

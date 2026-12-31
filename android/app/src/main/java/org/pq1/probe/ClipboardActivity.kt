@@ -2,6 +2,7 @@ package org.pq1.probe
 
 import android.app.KeyguardManager
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Bundle
 
 class ClipboardActivity : MetadataActivity() {
@@ -10,9 +11,16 @@ class ClipboardActivity : MetadataActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        resetPanel("Receive")
-        addField("Source", "CLIPBOARD")
-        addField("Status", "Waiting for unlock and focus…")
+        showWaiting()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        clipboardRead = false
+        dismissRequested = false
+        showWaiting()
+        window.decorView.post { maybeReadClipboard() }
     }
 
     override fun onResume() {
@@ -23,6 +31,12 @@ class ClipboardActivity : MetadataActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) maybeReadClipboard()
+    }
+
+    private fun showWaiting() {
+        resetPanel("Receive")
+        addField("Source", "CLIPBOARD")
+        addField("Status", "Waiting for unlock and focus…")
     }
 
     private fun maybeReadClipboard() {

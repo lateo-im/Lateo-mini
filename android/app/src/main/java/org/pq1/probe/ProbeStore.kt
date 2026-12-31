@@ -30,6 +30,9 @@ object ProbeStore {
         return generate(dir)
     }
 
+    @Synchronized
+    fun loadExisting(dir: File): GeneratedSet? = tryLoad(dir)
+
     private fun tryLoad(dir: File): GeneratedSet? {
         val shortFile = File(dir, TEXT_SHORT_FILE)
         val longFile = File(dir, TEXT_LONG_FILE)
