@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.PQ1" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#1B4D6B</item>
+        <item name="android:colorPrimaryDark">#123447</item>
+        <item name="android:colorAccent">#1B4D6B</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#123447</item>
+    </style>
+</resources>
