@@ -17,7 +17,7 @@ Back to the reviewer: the diff, the commands run, their output, QUESTIONS.md.
 | M2 | Android app (task written after M0) | after G2 |
 | M3 | distribution | after M2 |
 
-Done: KEM interop with the reference libraries (tools/interop/README.md); independent reference `reference/pqref.py`, matched by the reviewer's own implementation on 20 of 20 vectors.
+Done: KEM interop with the reference libraries (tools/interop/README.md); independent reference `reference/pqref.py`, matched by the reviewer's own implementation on 20 of 20 vectors. G1 passed with SPEC draft 7.
 
 ## R0: repository
 

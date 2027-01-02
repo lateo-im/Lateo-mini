@@ -1,4 +1,4 @@
-# PQ1 specification, draft 6 (2026-12-27)
+# PQ1 specification, draft 7 (2026-12-30)
 
 This is the contract. If code and this file disagree, the code is wrong.
 If this file is ambiguous, stop and ask. Do not choose.
@@ -25,11 +25,11 @@ In scope:
 
 Phase 2 only (air-gapped second phone): T4 spyware on the device that encrypts and decrypts. Phase 2 creates new identities on the offline phone; v1 keys are never moved there.
 
-Not protected: an unlocked PQ1 session in someone else's hands; coercion; metadata (who, when, size bucket); the fact that PQ1 is used; messages to one recipient are linkable by key_id; no per-message forward secrecy. Not provided: group messages; opening one's own sent messages unless the sender copy was on when they were sent. The keyboard app sees what is typed (use an offline one). A recipient cannot know or stop the sender keeping a readable copy.
+Not protected: an unlocked PQ1 session in someone else's hands; coercion; metadata (who, when, size bucket); the fact that PQ1 is used; messages to one recipient are linkable by key_id; no per-message forward secrecy. Not provided: group messages; opening one's own sent messages unless the sender copy was on when they were sent. The keyboard app sees what is typed (use an offline one). A recipient cannot know or stop the sender keeping a readable copy. A replay of a message older than the last 500 opened from that contact is not noticed.
 
 T1 + T3 together: recorded past messages become readable if the attacker opens the vault and the key is still there. §8 limits this.
 
-If someone else may have opened the vault, every key and PSK in it is exposed: reset PQ1 (§8) and warn the contacts by voice or in person. They block you at once (§4) and send nothing and apply no notice until you have paired again in person.
+If someone else may have opened the vault, every key and PSK in it is exposed: warn the contacts by voice or in person (the app lists them), then reset PQ1 (§8). They block you at once (§4) and send nothing and apply no notice until you have paired again in person.
 
 ## 2. Dependencies (Rust ≥ 1.87; pin exactly, commit Cargo.lock)
 
@@ -70,19 +70,19 @@ If someone else may have opened the vault, every key and PSK in it is exposed: r
 - **Format check**, for every `.pqk`: length, magic, epoch ≥ 1, x25519_pk not low-order (X25519 with it gives a non-zero result). The sntrup and McEliece keys are checked for length only: the libraries check nothing more.
 - **Peer check**, at pairing and when applying a notice: fp32 is not that of a current or retained own identity, key_id is not a retired own one, and no other contact holds this fp32.
 
-**Pairing**, in person. A remote channel only if it is end-to-end encrypted with post-quantum key agreement, because a recording of both QRs reveals the PSK.
+**Pairing**, in person only. Over a call or any other app, whoever runs it can replace what each side sees, and the check code can be made to match. A recording of both QRs reveals the PSK.
 1. Exchange the `.pqk` files first. They are public and unverified until a QR matches them; unverified imports stay in the cache directory, 7 days at most.
-2. In one session, screen kept on, each side shows `"PQP1:" || base64(fp32 || r)` (exactly 91 characters, r = 32 fresh random bytes) and scans the other. r, the scanned value and the PSK stay in Rust memory; a lock, a restart or leaving the screen cancels, and both start over.
+2. In one session, screen kept on, each side shows `"PQP1:" || base64(fp32 || r)` (exactly 91 characters, r = 32 fresh random bytes) and scans the other. r and the PSK are made in Rust. ZXing takes and returns the QR text as a Java String, which cannot be wiped: keep no reference to it, or to the QR image, after the pairing screen closes. A lock, restart, crash, cancel or leaving the screen cancels only that side's unsaved pairing. The other side may already have saved: the pairing is then split, and must be repeated in person on both sides.
 3. `psk = SHA-512("PQ1 pair" || fp32_A || r_A || fp32_B || r_B)[0..32]`, A = the smaller fp32 in unsigned byte order.
-4. Each phone shows a check code, `u64(SHA-512("PQ1 pair check" || psk)[0..8]) mod 10^8`, as eight digits. Each side saves only after its user confirms that the codes match, and only with a `.pqk` whose fp32 is the scanned one. Until then nothing changes. (The code catches mistakes, not an attacker who controls the channel.)
+4. Each phone shows a check code, `u64(SHA-512("PQ1 pair check" || psk)[0..8]) mod 10^8`, as eight digits. Each side saves only after its user confirms that the codes match, and only with a `.pqk` whose fp32 is the scanned one. Until then nothing changes on that phone. (The code catches mistakes, not an attacker.)
 
 The QR is secret: FLAG_SECURE, never saved or shared as an image. The only other way to accept a key is a rotation notice (§8).
 
-**Existing contact**: the user picks it (preselected when the fp32 matches); the app names it and asks to confirm. `.pqk`, epoch and PSK are replaced in one vault write. The previous PSK becomes receive-only, or is deleted at once if the user says it may have been copied.
+**Existing contact**: the user picks it (preselected when the fp32 matches); the app names it and asks to confirm. `.pqk`, epoch and PSK are replaced in one vault write. The app asks about every earlier PSK of that contact, blocked ones included: those kept are receive-only, except blocked ones, which stay blocked; each is counted from the day it first stopped being current. Any that may have been copied is deleted at once.
 
 **Receive-only PSK**: `open` tries it, `seal` never uses it, no notice opened with it is ever applied, and the UI says the sender is not guaranteed. It is deleted on the old-key timer (§8).
 
-**Block**: the current PSK becomes receive-only now; nothing can be sent to that contact until paired again. **Delete**: removes key, PSKs and past key_ids, then rekey.
+**Block**: every PSK of that contact becomes blocked: nothing can be sent to it until paired again, and a blocked PSK opens only messages already in the opened memory (§5), so nothing new is accepted. A blocked PSK is deleted on the old-key timer. **Delete**: removes key, PSKs and past key_ids, then rekey. Block and Delete name the contact and ask first.
 
 ## 5. Message
 
@@ -137,24 +137,24 @@ len(padded):
 1. Magic and length: len(blob) ≥ 2451, and len(blob) - 2195 is 256, 512, 864 or 4096·k with 1 ≤ k ≤ 8193; else ERR_FORMAT.
 2. key_id: a current or retained own identity → step 3. A retired own one → ERR_RETIRED. Any other → sender path.
 3. X25519 (all zero → ERR_OPEN), decapsulate sntrup and McEliece. Both use implicit rejection: never branch on their result.
-4. For every contact PSK, current and receive-only, without early exit: derive, compare confirm in constant time.
-5. No match → ERR_OPEN.
+4. For every contact PSK, current, receive-only and blocked, without early exit: derive, compare confirm in constant time.
+5. No match → ERR_OPEN. A blocked PSK and a message not in that contact's opened memory → ERR_BLOCKED.
 6. AEAD open, failure → ERR_OPEN.
 7. Parse: 9 ≤ len(inner) ≤ min(len(padded) - 4, 33554432), padding all zero, known kind, the rules above; otherwise ERR_OPEN.
 
-Return contact, whether its PSK is current or receive-only, kind, sent_at, body, and the day this blob was first opened if it was.
+Return contact, whether its PSK is current, receive-only or blocked, kind, sent_at, body, and the day this blob was first opened if it was.
 
 **Sender path**: for each retained k_self, open sender_copy with the nonce and aad above. On success, open the AEAD with the returned k_aead, do step 7 (any failure → ERR_OPEN) and return it as "sent by you", to the contact whose current or earlier key_id matches, else unknown. A kind 3 seen this way is never applied. No k_self works → ERR_NOT_FOR_ME.
 
 Errors follow from these steps only; do not guess whether input was damaged.
 
-**The UI always shows** the contact and the full date and time of sent_at, and warns when: the PSK is receive-only; the blob was already opened (with the first day); sent_at is more than a day in the future. Opened blobs are remembered per contact as SHA-512(blob)[0..32] (last 500) and forgotten with the identity they were addressed to. These warnings are the replay defence; re-reading stays allowed. ERR_RETIRED tells the user: send that contact your current key (§8), then ask them to send again. The file name is untrusted: never use it as a path.
+**The UI always shows** the contact and the full date and time of sent_at, and warns when: the PSK is receive-only or blocked; the blob was already opened (with the first day); sent_at is more than a day in the future. Opened messages are remembered per contact as h[0..32], with h as for sender_copy (the bytes a recipient authenticates; sender_copy is not one of them), last 500, and forgotten with the identity they were addressed to. The record is committed before the message is shown; if that write fails, show the message and say that a repeat will not be noticed. These warnings are the replay defence; re-reading stays allowed. ERR_RETIRED tells the user: send that contact your current key (§8), then ask them to send again. The file name is untrusted: never use it as a path.
 
 ## 6. Carriers
 
 **Text**: `"PQ1:" + base64(blob) + "."`
 - never base64url: Telegram turns `__…__` into italics and removes the underscores
-- decode: refuse input over 65536 bytes of UTF-8 (ERR_INCOMPLETE). Every occurrence of `PQ1:` is a candidate: read base64 characters and whitespace (bytes 09 0A 0C 0D 20) up to `.`; any other byte rejects it. Well-formed: at most 4079 base64 characters, strict decoding, 2451, 2707 or 3059 bytes starting with the magic. Return all well-formed frames in order (at most 16); none → ERR_INCOMPLETE. The app opens each one.
+- decode: refuse input over 65536 bytes of UTF-8 (ERR_INCOMPLETE). Every occurrence of `PQ1:` is a candidate: read base64 characters and whitespace (bytes 09 0A 0C 0D 20) up to `.`; any other byte rejects it. Well-formed: at most 4079 base64 characters, strict decoding, 2451, 2707 or 3059 bytes starting with the magic. Return all well-formed frames in order (the input cap bounds their number); none → ERR_INCOMPLETE. The app opens each one.
 - at most 4084 characters (Telegram limit 4096), at most 851 bytes of user text
 
 **File**: raw blob, extension `.pq1`, MIME application/octet-stream. Public keys: `.pqk`. The name of a shared file is random: never taken from the content, the original file or the contact.
@@ -163,7 +163,7 @@ Errors follow from these steps only; do not guess whether input was damaged.
 
 - I1 PQ1 never asks to compose in another app. Plaintext and passphrase fields: no suggestions, spell check, TextClassifier or autofill; "no personalised learning"; no Cut, Copy, Share or process-text actions.
 - I2 Decrypted content never leaves our window: not selectable, no setResult, share or clipboard. PROCESS_TEXT is read-only. Only exception: an explicit "save" through the system file picker, with a warning; the sender's name is only a suggestion. Text over 64 KiB is offered as a file.
-- I3 No plaintext in storage, logs, recents or saved view state (no rememberSaveable, no freezesText), except that explicit save. Secrets on disk only inside the vault or the Keystore.
+- I3 No plaintext or passphrase in storage, logs, recents or saved view state, except that explicit save: setSaveEnabled(false) on every classic field that holds one; in Compose neither rememberSaveable nor rememberTextFieldState. Secrets on disk only inside the vault or the Keystore.
 - I4 No INTERNET permission in the merged manifest (the build fails otherwise). No Google Play services, no ML Kit. QR with ZXing core.
 - I5 Exported components only receive input and do nothing without a tap in our UI. All input is hostile: read one byte past the cap and reject (65536 bytes of text, 1359931 `.pqk`, 33560723 `.pq1`, 16 MiB vault), whatever size is declared; content:// only; tell `.pq1` from `.pqk` by magic, not by name or MIME type.
 - I6 FLAG_SECURE on every window and dialog. Vault and `.pqk` files in getNoBackupFilesDir(); allowBackup=false, fullBackupContent=false and data extraction rules excluding everything from cloud backup and device-to-device transfer.
@@ -179,7 +179,7 @@ Sender copy setting, off by default. UI text, verbatim:
 >
 > **Cancella le copie dopo:** 7 giorni · 30 giorni (predefinito) · 90 giorni · Mai
 
-Turning it off offers to destroy every k_self at once and rekey, so the messages already sent become unreadable.
+Turning it off offers to destroy every k_self and rekey at once (the weekly limit of §8 does not apply), so the messages already sent become unreadable.
 
 ## 8. Vault, rotation, expiry
 
@@ -203,28 +203,29 @@ k_hw, salt and alias_id are fresh random at setup and at every rekey; pw_salt on
 ### Passphrase
 - at least 10 Unicode code points, at most 1024 bytes; no unpaired surrogates; UTF-8 as typed, no trimming or normalisation
 - the device PIN passes the Keystore step, so this is the barrier against someone who knows it
-- wrong passphrase: wipe k_hw (a new prompt per attempt). After 5 failures in a row wait 30 s, doubling up to 1 h, measured with elapsedRealtime; the count is stored and survives restarts
+- the failure count is kept in its own file outside the vault. Each attempt adds one, durably, before argon2 runs; success sets it to zero; a wrong passphrase also wipes k_hw (a new prompt per attempt). From the fifth failure in a row the next attempt waits min(30 s × 2^(count−5), 1 h), measured with elapsedRealtime from the failure or from process start, whichever is later. An elapsedRealtime value is never stored
+- a new passphrase, at setup or at a change, is typed twice. A change is one rekey (new pw_salt, pw, salt, alias_id, k_hw and Keystore key) and one vault write; until that write is durable the old passphrase stays and the app says the change did not happen
 
 ### Files and writes
 - every vault or `.pqk` write: temporary file, fsync, rename, fsync the directory. Success is reported only after that
 - one vault object per process, one writer at a time; after a lock nothing is committed (session counter)
-- `.pqk` files (own current one and contacts') are separate files in a key directory: random 16-byte hex name, XChaCha20-Poly1305 with a random key and nonce kept in the vault record, aad "PQ1 pqk". The vault also keeps each fp (64 bytes); old own identities need only their fp. A file is written before the vault write that refers to it
+- `.pqk` files (own current one and contacts') are separate files in a key directory: random 16-byte hex name, XChaCha20-Poly1305, every write with a fresh random key and nonce kept in that file's vault record, aad "PQ1 pqk". The vault also keeps each fp (64 bytes); old own identities need only their fp. A file is written before the vault write that refers to it
 - a missing or bad `.pqk` disables sealing to that contact (or sharing your key) and is reported; it does not block the vault
-- only after the vault has opened: delete the files of the key directory and the `pq1-` Keystore keys that it does not refer to
+- cleanup runs once after the vault has opened, holding the one-writer lock, before any other vault operation: delete the files of the key directory and the `pq1-` Keystore keys that the vault does not refer to
 - every setting that affects keys is part of `state`
 - encoding of `state`: implementer's choice, documented in core/VAULT.md, versioned, bounded
 
 ### Unlock, rekey, lock
 - unlock: open the vault, check the date, remove everything expired and commit, and only then process input
-- date: the vault keeps the highest day seen. Timers, and the day of a new k_self or replacement, use the later of that day and today. If today is more than 7 days past it, show the date and do nothing else until the user confirms it; a date the user rejects is not recorded
-- rekey (new salt, alias_id, k_hw and Keystore key): owed after removing identity keys or PSKs, after a passphrase change, and after removing sent-copy keys (for these alone, at most once a week). "Owed" is recorded in the same write as the removal and retried at the next unlock if cancelled. The old Keystore key is deleted only after the new vault is durable
-- lock: screen off, or 5 minutes without input in PQ1 (elapsedRealtime, checked on resume and before any use of a secret). Zeroize keys and remove every view and dialog showing decrypted content. A draft may stay in memory, hidden
+- date: the vault keeps the highest day seen. This check runs at unlock and before anything is given a date, and only it moves that day. Timers, and the day of a new k_self or replacement, use the later of that day and today. If today is more than 7 days past it, show the date and what would be deleted, and do nothing else until the user confirms; a rejected date is not recorded. If today is more than 1 day before it, show both dates; if the user confirms today, it becomes the highest day and everything dated later is re-dated to today. A date before the app was built is never accepted
+- rekey (new salt, alias_id, k_hw and Keystore key): owed after removing identity keys, PSKs or sent-copy keys. "Owed" is set in the same write as the removal and retried at the next unlock if cancelled. When only expired sent-copy keys are owed, it waits until 7 days after the last rekey (the vault keeps that day); a rekey the user asks for (turning the copy off, shortening a timer) never waits. The old Keystore key is deleted only after the new vault is durable
+- lock: screen off, or 5 minutes without input in PQ1. A cached app is not told when the screen goes off, so a foreground service (type specialUse) runs from unlock to lock, with a notification and a "lock now" action. While PQ1 is in front a timer enforces the 5 minutes, which are also checked on resume and before any use of a secret (elapsedRealtime). Locking zeroizes keys and remove every view and dialog showing decrypted content. A draft may stay in memory, hidden
 
 ### Rotation (manual, since the app has no network; reminder interval selectable, default 90 days)
 - create the identity with epoch + 1 and commit it before any notice can be produced; never two keys for one epoch
 - "Send my key" (kind 3 under the current PSK) is available for every contact at any time, and is offered when a message arrives on an old identity
-- per contact the vault keeps the newest own epoch they are known to have: set at pairing, raised when a message from them arrives on a newer identity. A contact behind the current epoch is flagged, and the app warns before an old key expires
-- `open` returns a kind 3 like any message. Applying it is a separate core call, after a tap: the message must have opened under that contact's PSK, which must still be current, and the key must pass the peer check. Greater epoch → replace; same epoch and fp → nothing to do; same epoch, other fp → ERR_KEY_CONFLICT (pair again); lower → ERR_STALE_KEY
+- per contact the vault keeps the newest own epoch they are known to have: set at pairing, raised only when a message opens under that contact's current PSK on a newer identity. A contact behind the current epoch is flagged, and the app warns before an old key expires
+- `open` returns a kind 3 like any message. Applying it is a separate core call, after a tap: the message must have opened under that contact's PSK, which must still be current, and the key must pass the peer check. Greater epoch → replace; same epoch and fp → rewrite the contact's .pqk if it is missing or bad, otherwise nothing; same epoch, other fp → ERR_KEY_CONFLICT (pair again); lower → ERR_STALE_KEY
 
 ### Timers
 - old keys and old PSKs (one setting): delete 7, 30 or 90 days after replacement or block, or never. Default and recommended: 30
@@ -235,7 +236,7 @@ k_hw, salt and alias_id are fresh random at setup and at every rekey; pw_salt on
 - without a rotation no identity key is ever deleted. If both sides miss each other's notice until after deletion, they must pair again
 
 ### Reset
-In settings and on the lock screen: delete the vault file and fsync the directory, then every other file, cache copy and `pq1-` Keystore key, and wipe memory. At start, with no vault file, delete leftovers.
+In settings and on the lock screen. It says what will be lost and takes a second, deliberate action: delete the vault file and fsync the directory, then every other file, cache copy and `pq1-` Keystore key, and wipe memory. At start, with no vault file, delete leftovers.
 
 ## 9. Required tests
 
@@ -246,7 +247,10 @@ In settings and on the lock screen: delete the vault file and fsync the director
 - text decoder: decoys before and after a real frame, whitespace bytes, 4079 / 4080 characters, 65536 / 65537 bytes
 - notices never applied when older, replayed, same epoch with another key, pending across a re-pairing or block, or under a receive-only PSK
 - a crash after any write, fsync, rename or delete of send, pairing, rotation, expiry, rekey and reset leaves a usable state
-- clock: a forward jump asks first; a backward one never changes retention
+- clock: a forward jump of more than 7 days asks first (a smaller one can cost up to a week of retention); a backward one changes retention only after confirmation
+- a blob that differs only in sender_copy is reported as already opened; a blocked contact's new messages are refused while already opened ones still open
+- a pairing saved on one side only leaves the other unchanged; passphrase attempts are counted across process kill and reboot; a cancelled passphrase change keeps the old one
+- instrumented: with PQ1 behind two other apps, screen off locks at once; after typing, saved instance state holds no field text
 - instrumented: without authentication wrapped_k_hw cannot be decrypted; after lock no view shows plaintext
 - KEM interop against libntruprime and libmceliece (tools/interop): 0 failures on x86_64 and arm64
 - format vectors: `reference/pqref.py` (written from this file by a model that had not seen the Rust code) reproduces the blobs byte for byte. Inputs: recipient x25519_pk and fp, psk, ephemeral secret, ct_sntrup, ss_sntrup, ct_mce, ss_mce, kind, sent_at, body, carrier, and k_self or the 48 filler bytes (sender_copy), all hex, body as {"hex": …}. KEM correctness is the interop test's job
